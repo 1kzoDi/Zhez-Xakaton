@@ -279,6 +279,7 @@ async def test_api_endpoints_for_detailed_analytics_excel_export_and_telegram(tm
         bootstrap_admin_username="admin",
         bootstrap_admin_password="AdminStrongPassword!1",
         telegram_bot_token=SecretStr("999:SUPER_SECRET_TG_TOKEN"),
+        telegram_send_photos=False,
     )
     app = create_backend_app(settings=cfg)
     transport = httpx.ASGITransport(app=app)

@@ -164,6 +164,7 @@ export const MonitoringPage: React.FC = () => {
   const [showZonesOverlay, setShowZonesOverlay] = useState(true);
   const [showBoxesOverlay, setShowBoxesOverlay] = useState(true);
   const [streamBroken, setStreamBroken] = useState(false);
+  const [gridBrokenIds, setGridBrokenIds] = useState<Record<string, boolean>>({});
   const [streamNonce, setStreamNonce] = useState(0);
   const [streamBusy, setStreamBusy] = useState<'start' | 'stop' | 'sync' | null>(null);
   const [autoStartedIds, setAutoStartedIds] = useState<Record<string, boolean>>({});
@@ -502,6 +503,7 @@ export const MonitoringPage: React.FC = () => {
               onClick={() => {
                 setViewMode('grid');
                 setSearchParams({ view: 'grid' });
+                setGridBrokenIds({});
                 setStreamNonce((n) => n + 1);
               }}
               className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
@@ -648,6 +650,7 @@ export const MonitoringPage: React.FC = () => {
                           void api
                             .startStream(cam.id)
                             .then(() => {
+                              setGridBrokenIds((prev) => ({ ...prev, [cam.id]: false }));
                               setStreamNonce((n) => n + 1);
                               showToast(`Поток «${cam.name}» запущен`);
                             })
@@ -676,12 +679,40 @@ export const MonitoringPage: React.FC = () => {
                 </div>
 
                 <div className="video-stage relative w-full aspect-video rounded-xl overflow-hidden border border-slate-800 bg-black">
-                  <img
-                    key={`${cam.id}-grid-${streamNonce}`}
-                    src={camStreamSrc}
-                    alt={cam.name}
-                    className="w-full h-full object-fill select-none"
-                  />
+                  {gridBrokenIds[cam.id] && !isDemoMode ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center space-y-2">
+                      <Camera className="w-8 h-8 text-slate-500" />
+                      <div className="text-xs font-semibold text-slate-300">Поток не запущен или нет сигнала</div>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void api
+                              .startStream(cam.id)
+                              .then(() => {
+                                setGridBrokenIds((prev) => ({ ...prev, [cam.id]: false }));
+                                setStreamNonce((n) => n + 1);
+                                showToast(`Поток «${cam.name}» запущен`);
+                              })
+                              .catch((err) =>
+                                showToast(err instanceof Error ? err.message : 'Ошибка запуска', 'error'),
+                              );
+                          }}
+                          className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <Play className="w-3 h-3" /> Запустить поток
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <img
+                      key={`${cam.id}-grid-${streamNonce}`}
+                      src={camStreamSrc}
+                      alt={cam.name}
+                      onError={() => setGridBrokenIds((prev) => ({ ...prev, [cam.id]: true }))}
+                      className="w-full h-full object-fill select-none"
+                    />
+                  )}
                   {showZonesOverlay && camZones.length > 0 && (
                     <svg
                       viewBox="0 0 1280 720"

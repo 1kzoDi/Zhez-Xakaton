@@ -197,6 +197,7 @@ def create_backend_app(
     app.state.db = db
     app.state.rate_limiter = rate_limiter
     app.state.coordinator = coordinator
+    rtsp_env_lock = threading.Lock()
 
     def get_coordinator(request: Request) -> YellowLineCoordinator:
         return request.app.state.coordinator
@@ -906,11 +907,18 @@ def create_backend_app(
         t0 = time.perf_counter()
 
         def _probe_worker() -> None:
-            prev_opts = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS")
-            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = opts
             cap = None
             try:
-                cap = cv2.VideoCapture(target_uri, cv2.CAP_FFMPEG)
+                with rtsp_env_lock:
+                    prev_opts = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS")
+                    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = opts
+                    try:
+                        cap = cv2.VideoCapture(target_uri, cv2.CAP_FFMPEG)
+                    finally:
+                        if prev_opts is None:
+                            os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
+                        else:
+                            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = prev_opts
                 if not cap.isOpened():
                     result_box["error"] = "Не удалось подключиться к RTSP-потоку (проверьте IP, порт 554, логин/пароль или сеть)."
                     return
@@ -946,10 +954,6 @@ def create_backend_app(
                         cap.release()
                     except Exception:
                         pass
-                if prev_opts is None:
-                    os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
-                else:
-                    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = prev_opts
 
         worker = threading.Thread(target=_probe_worker, name="rtsp-probe", daemon=True)
         worker.start()
