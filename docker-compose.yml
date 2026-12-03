@@ -1,0 +1,36 @@
+services:
+  yellow-line-guard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: yellow-line-guard
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      YLG_DATABASE_PATH: /app/data/ylg.sqlite3
+      YLG_EVIDENCE_DIR: /app/data/evidence_store
+      YLG_MODELS_DIR: /app/models
+      YLG_FRONTEND_DIST_DIR: /app/frontend/dist
+      YLG_DISPLAY_TIMEZONE: Asia/Almaty
+      VA_DEVICE: auto
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ylg_data:/app/data
+      - ylg_models:/app/models
+    # NOTE: GPU passthrough inside Docker was NOT tested on the development machine.
+    # By default the container uses CPU fallback (CPUExecutionProvider).
+    # On a Linux customer server with NVIDIA Driver + NVIDIA Container Toolkit + CUDA 13 / cuDNN 9
+    # libraries available, uncomment the block below to test GPU reservation:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  ylg_data:
+  ylg_models:

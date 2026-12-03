@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Palette A: GovTech Daylight (Clean SaaS Light Mode for government offices) */
+  :root,
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --ylg-bg-950: 248 250 252;      /* #F8FAFC Canvas */
+    --ylg-bg-900: 255 255 255;      /* #FFFFFF Card Surface */
+    --ylg-bg-850: 241 245 249;      /* #F1F5F9 Subtle Surface / Inputs */
+    --ylg-bg-800: 226 232 240;      /* #E2E8F0 Hover Surface */
+    --ylg-border-700: 226 232 240;  /* #E2E8F0 Hairline Divider */
+    --ylg-border-600: 203 213 225;  /* #CBD5E1 Input Border */
+
+    --ylg-ink-100: 15 23 42;        /* #0F172A Primary Ink */
+    --ylg-ink-200: 30 41 59;        /* #1E293B Body Ink */
+    --ylg-ink-300: 51 65 85;        /* #334155 Secondary Ink */
+    --ylg-ink-400: 100 116 139;     /* #64748B Muted Label */
+    --ylg-ink-500: 148 163 184;     /* #94A3B8 Hint Ink */
+
+    --ylg-gov: 37 99 235;           /* #2563EB GovTech Cobalt Action */
+    --ylg-gov-hover: 29 78 216;     /* #1D4ED8 */
+    --ylg-brand: 217 119 6;         /* #D97706 Readable Amber on Light */
+    --ylg-brand-hover: 180 83 9;    /* #B45309 */
+
+    --ylg-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px -8px rgba(15, 23, 42, 0.06);
+    --ylg-shadow-elevated: 0 10px 30px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+  }
+
+  /* Palette B: Smart Vision Slate (Modern Deep Security Dark Mode) */
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --ylg-bg-950: 11 17 32;         /* #0B1120 Deep Midnight Slate */
+    --ylg-bg-900: 17 24 39;         /* #111827 Surface 1 */
+    --ylg-bg-850: 24 34 53;         /* #182235 Surface 2 / Inputs */
+    --ylg-bg-800: 30 41 59;         /* #1E293B Hover Surface */
+    --ylg-border-700: 31 41 55;     /* #1F2937 Subtle Hairline */
+    --ylg-border-600: 51 65 85;     /* #334155 Control Border */
+
+    --ylg-ink-100: 248 250 252;     /* #F8FAFC Primary Text */
+    --ylg-ink-200: 226 232 240;     /* #E2E8F0 Body Text */
+    --ylg-ink-300: 203 213 225;     /* #CBD5E1 Secondary Text */
+    --ylg-ink-400: 148 163 184;     /* #94A3B8 Muted Label */
+    --ylg-ink-500: 100 116 139;     /* #64748B Hint Text */
+
+    --ylg-gov: 14 165 233;          /* #0EA5E9 Smart Optical Blue */
+    --ylg-gov-hover: 2 132 199;     /* #0284C7 */
+    --ylg-brand: 250 204 21;        /* #FACC15 Yellow Line Accent */
+    --ylg-brand-hover: 234 179 8;   /* #EAB308 */
+
+    --ylg-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -8px rgba(0, 0, 0, 0.35);
+    --ylg-shadow-elevated: 0 14px 34px -6px rgba(0, 0, 0, 0.55);
+  }
+
+  body {
+    background-color: rgb(var(--ylg-bg-950));
+    color: rgb(var(--ylg-ink-100));
+    font-size: 14px;
+    line-height: 1.55;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease, box-shadow 140ms ease;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.99);
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
+  }
+}
+
+@layer components {
+  /* Modern Bento Surface Card */
+  .bento-card {
+    @apply bg-graphite-900 border border-graphite-700/80 rounded-2xl shadow-card;
+  }
+
+  /* Video viewport always stays deep optical dark in both themes */
+  .video-stage {
+    background-color: #090d16;
+    color: #f8fafc;
+  }
+
+  /* Accessible high-contrast status colors in Light Mode */
+  :root[data-theme='light'] .text-emerald-300,
+  :root[data-theme='light'] .text-emerald-400 {
+    color: #047857 !important;
+  }
+  :root[data-theme='light'] .text-yellow-300,
+  :root[data-theme='light'] .text-amber-300,
+  :root[data-theme='light'] .text-amber-200 {
+    color: #b45309 !important;
+  }
+  :root[data-theme='light'] .text-red-300,
+  :root[data-theme='light'] .text-red-400,
+  :root[data-theme='light'] .text-red-200,
+  :root[data-theme='light'] .text-red-100 {
+    color: #b91c1c !important;
+  }
+  :root[data-theme='light'] .text-sky-300 {
+    color: #0369a1 !important;
+  }
+}
+
+/* Subtle modern scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgb(var(--ylg-bg-950));
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--ylg-border-600));
+  border-radius: 9999px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

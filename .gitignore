@@ -1,0 +1,46 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Secrets & Environment Configurations (keep only .env.example)
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.crt
+
+# Databases, Evidence Frames & Runtime Storage
+data/
+evidence_store/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-journal
+
+# Camera Recordings, Test Media & Exports (prevent accidental commit of УЦТ footage)
+output/
+samples/
+recordings/
+captures/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.ts
+*.mjpeg
+*.xlsx
+
+# Pretrained Model Weights (downloaded via install.ps1)
+models/*.onnx
+models/*.part
+
+# Frontend Build & Dependencies
+frontend/node_modules/
+frontend/dist/
