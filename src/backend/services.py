@@ -66,6 +66,16 @@ class YellowLineCoordinator:
         self._tg_pdd_lock = threading.Lock()
         self._tg_pdd_sent_tracks: dict[tuple[str, int], float] = {}
         self._tg_pdd_cam_last_sent: dict[str, float] = {}
+        self._last_ui_activity_mono: float = 0.0
+
+    def mark_ui_active(self) -> None:
+        """Record recent browser/UI activity so live Telegram alerts fire only while the site is open."""
+        self._last_ui_activity_mono = time.monotonic()
+
+    def is_ui_active(self, ttl_seconds: float = 10.0) -> bool:
+        """Return True if a browser client interacted with the site within `ttl_seconds`."""
+        last = self._last_ui_activity_mono
+        return last > 0.0 and (time.monotonic() - last) <= ttl_seconds
 
         video_cfg = VideoSettings(
             models_dir=settings.models_dir,
@@ -263,6 +273,8 @@ class YellowLineCoordinator:
         now_mono: float,
     ) -> None:
         """Fire a non-blocking Telegram photo alert immediately upon a newly confirmed AI PDD violation."""
+        if not self.is_ui_active():
+            return
         cooldown = float(self.settings.telegram_instant_alert_cooldown_seconds)
         obs_by_tid = {o.track_id: o for o in observations}
         det_by_tid = {d.track_id: d for d in detections}

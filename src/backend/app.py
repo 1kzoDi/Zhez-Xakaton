@@ -187,6 +187,9 @@ def create_backend_app(
 
     @app.middleware("http")
     async def _security_headers_middleware(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api/v1/") and path != "/api/v1/health":
+            coordinator.mark_ui_active()
         resp = await call_next(request)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
