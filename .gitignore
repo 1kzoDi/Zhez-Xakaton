@@ -33,9 +33,9 @@ captures/
 *.avi
 *.mkv
 *.mov
-*.ts
 *.mjpeg
 *.xlsx
+recordings/*.ts
 
 # Pretrained Model Weights (downloaded via install.ps1)
 models/*.onnx
