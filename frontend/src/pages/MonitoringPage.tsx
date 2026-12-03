@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -10,6 +10,8 @@ import {
   Eye,
   EyeOff,
   FolderSync,
+  LayoutGrid,
+  Maximize2,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -114,10 +116,15 @@ function isVehicleCrossingZone(
 export const MonitoringPage: React.FC = () => {
   const { hasRole, isDemoMode } = useAuth();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = hasRole('ADMIN');
 
+  const initialCameraParam = searchParams.get('camera') || '';
+  const initialViewParam = searchParams.get('view') === 'grid' ? 'grid' : 'single';
+
   const [cameras, setCameras] = useState<CameraItem[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string>(initialCameraParam);
+  const [viewMode, setViewMode] = useState<'single' | 'grid'>(initialViewParam);
   const [telemetry, setTelemetry] = useState<CameraTelemetry | null>(null);
   const [loadingCams, setLoadingCams] = useState(true);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
@@ -246,7 +253,10 @@ export const MonitoringPage: React.FC = () => {
     try {
       const list = await api.listCameras();
       setCameras(list);
-      if (list.length > 0 && !selectedId) {
+      const urlCam = searchParams.get('camera');
+      if (urlCam && list.some((c) => c.id === urlCam)) {
+        setSelectedId(urlCam);
+      } else if (list.length > 0 && (!selectedId || !list.some((c) => c.id === selectedId))) {
         setSelectedId(list[0].id);
       }
     } catch (err: unknown) {
@@ -298,7 +308,9 @@ export const MonitoringPage: React.FC = () => {
   };
 
   useEffect(() => {
+    setTelemetry(null);
     setStreamBroken(false);
+    setStreamNonce((n) => n + 1);
     void pollTelemetry();
     const timer = window.setInterval(() => {
       void pollTelemetry();
@@ -470,17 +482,54 @@ export const MonitoringPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            className="h-10 px-3.5 rounded-xl bg-graphite-850 border border-graphite-600/80 text-xs font-semibold text-slate-100 focus:border-gov focus:outline-none"
-          >
-            {cameras.map((cam) => (
-              <option key={cam.id} value={cam.id}>
-                {cam.name}
-              </option>
-            ))}
-          </select>
+          {/* Single vs Multi-Camera Grid Switcher */}
+          <div className="inline-flex items-center p-1 rounded-xl bg-graphite-850 border border-graphite-700">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('single');
+                setSearchParams(selectedId ? { camera: selectedId } : {});
+              }}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
+                viewMode === 'single' ? 'bg-gov text-white shadow-sm' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              Одна камера
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('grid');
+                setSearchParams({ view: 'grid' });
+                setStreamNonce((n) => n + 1);
+              }}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
+                viewMode === 'grid' ? 'bg-gov text-white shadow-sm' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              Сетка ({cameras.length})
+            </button>
+          </div>
+
+          {viewMode === 'single' && (
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedId(next);
+                setSearchParams({ camera: next });
+              }}
+              className="h-10 px-3.5 rounded-xl bg-graphite-850 border border-graphite-600/80 text-xs font-semibold text-slate-100 focus:border-gov focus:outline-none"
+            >
+              {cameras.map((cam) => (
+                <option key={cam.id} value={cam.id}>
+                  {cam.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             type="button"
@@ -574,7 +623,95 @@ export const MonitoringPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Split Grid */}
+      {/* Multi-Camera Grid View (watch multiple RTSP/MP4 cameras simultaneously) */}
+      {viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {cameras.map((cam) => {
+            const camStreamSrc = isDemoMode
+              ? makeDemoRoadSvgDataUrl(cam.name, '777 KBM 20', '#FACC15')
+              : `${API_BASE}/api/v1/streams/${encodeURIComponent(cam.id)}/mjpeg?t=${streamNonce}`;
+            const camZones = cam.zones.filter((z) => z.enabled);
+            return (
+              <div key={cam.id} className="bento-card p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-100 truncate">{cam.name}</div>
+                    <div className="text-[11px] font-mono text-slate-400">
+                      {cam.id} • {cam.source_kind.toUpperCase()} • зон: {camZones.length}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {isAdmin && !isDemoMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void api
+                            .startStream(cam.id)
+                            .then(() => {
+                              setStreamNonce((n) => n + 1);
+                              showToast(`Поток «${cam.name}» запущен`);
+                            })
+                            .catch((err) =>
+                              showToast(err instanceof Error ? err.message : 'Ошибка запуска', 'error'),
+                            );
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1"
+                        title="Запустить поток камеры"
+                      >
+                        <Play className="w-3 h-3" /> Старт
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(cam.id);
+                        setViewMode('single');
+                        setSearchParams({ camera: cam.id });
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-gov hover:bg-gov-hover text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <Maximize2 className="w-3 h-3" /> Крупно
+                    </button>
+                  </div>
+                </div>
+
+                <div className="video-stage relative w-full aspect-video rounded-xl overflow-hidden border border-slate-800 bg-black">
+                  <img
+                    key={`${cam.id}-grid-${streamNonce}`}
+                    src={camStreamSrc}
+                    alt={cam.name}
+                    className="w-full h-full object-fill select-none"
+                  />
+                  {showZonesOverlay && camZones.length > 0 && (
+                    <svg
+                      viewBox="0 0 1280 720"
+                      preserveAspectRatio="none"
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                    >
+                      {camZones.map((zone) => {
+                        const pts = zone.polygon
+                          .map((p) => `${p.x * 1280},${p.y * 720}`)
+                          .join(' ');
+                        return (
+                          <polygon
+                            key={zone.id}
+                            points={pts}
+                            fill="rgba(250, 204, 21, 0.14)"
+                            stroke="#FACC15"
+                            strokeWidth={2.5}
+                            strokeDasharray="8 5"
+                          />
+                        );
+                      })}
+                    </svg>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+      /* Main Split Grid (Single Detailed Camera View) */
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Video Viewport + SVG Vector Overlay */}
         <div
@@ -698,6 +835,7 @@ export const MonitoringPage: React.FC = () => {
             ) : isOnline ? (
               <>
                 <img
+                  key={`${selectedId}-${streamNonce}`}
                   src={mjpegSrc}
                   alt={activeCamera?.name || 'Видеопоток'}
                   onError={() => setStreamBroken(true)}
@@ -1027,6 +1165,7 @@ export const MonitoringPage: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Inline False-Positive Calibration Modal */}
       {calDraftTarget && (

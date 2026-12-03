@@ -64,6 +64,30 @@ export const RtspCheckPage: React.FC = () => {
   const [saveCamName, setSaveCamName] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  const generateUniqueRtspSlot = useCallback(
+    (camList: CameraItem[]) => {
+      const existing = new Set(camList.map((c) => c.id));
+      let idx = camList.filter((c) => c.source_kind === 'rtsp').length + 1;
+      while (existing.has(`rtsp-cam-${idx}`)) {
+        idx += 1;
+      }
+      return {
+        id: `rtsp-cam-${idx}`,
+        name: `RTSP Камера #${idx}`,
+      };
+    },
+    [],
+  );
+
+  const handleRtspUrlChange = (nextUrl: string) => {
+    setRtspUrl(nextUrl);
+    // Immediately clear previous camera's test snapshot so stale stream never lingers
+    setProbeResult(null);
+    const slot = generateUniqueRtspSlot(cameras);
+    setSaveCamId(slot.id);
+    setSaveCamName(slot.name);
+  };
+
   const loadCameras = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -99,12 +123,9 @@ export const RtspCheckPage: React.FC = () => {
       setProbeResult(res);
       if (res.reachable) {
         showToast(`RTSP-поток доступен (${res.width}×${res.height}, ${res.latency_ms} мс)`, 'success');
-        if (!saveCamId) {
-          setSaveCamId(`rtsp-cam-${rtspCameras.length + 1}`);
-        }
-        if (!saveCamName) {
-          setSaveCamName(`Пост RTSP #${rtspCameras.length + 1}`);
-        }
+        const slot = generateUniqueRtspSlot(cameras);
+        setSaveCamId(slot.id);
+        setSaveCamName(slot.name);
       } else {
         showToast(res.message, 'error');
       }
@@ -139,12 +160,15 @@ export const RtspCheckPage: React.FC = () => {
 
   const handleSaveAndStartCamera = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !saveCamId.trim() || !saveCamName.trim() || !rtspUrl.trim()) return;
+    if (!isAdmin || !rtspUrl.trim()) return;
+    const slot = generateUniqueRtspSlot(cameras);
+    const finalId = saveCamId.trim() || slot.id;
+    const finalName = saveCamName.trim() || slot.name;
     setBusyAction('save-rtsp');
     try {
       const created = await api.createCamera({
-        id: saveCamId.trim(),
-        name: saveCamName.trim(),
+        id: finalId,
+        name: finalName,
         source: rtspUrl.trim(),
         source_kind: 'rtsp',
         rtsp_username: rtspUser.trim() || undefined,
@@ -152,13 +176,50 @@ export const RtspCheckPage: React.FC = () => {
         enabled: true,
       });
       await api.startStream(created.id).catch(() => {});
-      showToast(`Камера «${created.name}» сохранена и запущена!`);
+      showToast(`Камера «${created.name}» добавлена как отдельная камера и запущена!`);
+      setProbeResult(null);
       setSaveCamId('');
       setSaveCamName('');
       await loadCameras();
-      navigate('/monitoring');
+      navigate(`/monitoring?camera=${encodeURIComponent(created.id)}`);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Не удалось сохранить RTSP-камеру', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleQuickAddSeparateCamera = async () => {
+    if (!isAdmin || !rtspUrl.trim()) return;
+    if (!/^rtsps?:\/\//i.test(rtspUrl.trim())) {
+      showToast('Адрес должен начинаться с rtsp:// или rtsps://', 'error');
+      return;
+    }
+    const slot = generateUniqueRtspSlot(cameras);
+    const finalId = saveCamId.trim() && !cameras.some((c) => c.id === saveCamId.trim()) ? saveCamId.trim() : slot.id;
+    const finalName = saveCamName.trim() || slot.name;
+    setBusyAction('quick-add-rtsp');
+    try {
+      const created = await api.createCamera({
+        id: finalId,
+        name: finalName,
+        source: rtspUrl.trim(),
+        source_kind: 'rtsp',
+        rtsp_username: rtspUser.trim() || undefined,
+        rtsp_password: rtspPass || undefined,
+        enabled: true,
+      });
+      await api.startStream(created.id).catch(() => {});
+      showToast(`Добавлена отдельная камера «${created.name}» (${created.id}). Можно добавить следующую!`);
+      setProbeResult(null);
+      setRtspUrl('');
+      setRtspUser('');
+      setRtspPass('');
+      setSaveCamId('');
+      setSaveCamName('');
+      await loadCameras();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Ошибка добавления камеры', 'error');
     } finally {
       setBusyAction(null);
     }
@@ -239,7 +300,7 @@ export const RtspCheckPage: React.FC = () => {
                 <button
                   key={p.vendor}
                   type="button"
-                  onClick={() => setRtspUrl(p.template)}
+                  onClick={() => handleRtspUrlChange(p.template)}
                   title={p.note}
                   className="px-2.5 py-1 rounded-lg bg-graphite-850 hover:bg-graphite-800 border border-graphite-700 text-xs font-semibold text-slate-200"
                 >
@@ -256,7 +317,7 @@ export const RtspCheckPage: React.FC = () => {
             <input
               required
               value={rtspUrl}
-              onChange={(e) => setRtspUrl(e.target.value)}
+              onChange={(e) => handleRtspUrlChange(e.target.value)}
               placeholder="rtsp://192.168.1.64:554/Streaming/Channels/101"
               className="w-full h-10 px-3.5 rounded-xl bg-graphite-850 border border-graphite-600/80 text-xs font-mono text-slate-100 focus:border-gov focus:outline-none"
             />
@@ -317,14 +378,28 @@ export const RtspCheckPage: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={probing}
-            className="w-full h-11 px-4 rounded-xl bg-gov hover:bg-gov-hover disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm"
-          >
-            <RefreshCw className={`w-4 h-4 ${probing ? 'animate-spin' : ''}`} />
-            {probing ? 'Подключение к камере…' : 'Проверить RTSP-поток'}
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="submit"
+              disabled={probing || busyAction !== null}
+              className="flex-1 h-11 px-4 rounded-xl bg-gov hover:bg-gov-hover disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm"
+            >
+              <RefreshCw className={`w-4 h-4 ${probing ? 'animate-spin' : ''}`} />
+              {probing ? 'Подключение…' : 'Проверить поток'}
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={probing || busyAction !== null || !rtspUrl.trim()}
+                onClick={() => void handleQuickAddSeparateCamera()}
+                className="flex-1 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm"
+                title="Сохранить эту RTSP-ссылку как отдельную камеру и запустить поток"
+              >
+                <Plus className="w-4 h-4" />
+                {busyAction === 'quick-add-rtsp' ? 'Добавление…' : 'Добавить камеру'}
+              </button>
+            )}
+          </div>
         </form>
 
         {/* Right: Probe Result + Snapshot + Quick Register */}
@@ -471,12 +546,14 @@ export const RtspCheckPage: React.FC = () => {
               Проверка связи выполняется по сохранённым учётным данным без повторного ввода пароля
             </p>
           </div>
-          <Link
-            to="/monitoring"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gov hover:underline"
-          >
-            Открыть Видеомониторинг <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/monitoring?view=grid"
+              className="h-9 px-3.5 rounded-xl bg-gov hover:bg-gov-hover text-white inline-flex items-center gap-1.5 text-xs font-semibold shadow-sm"
+            >
+              Смотреть все камеры сразу <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
 
         {rtspCameras.length === 0 ? (
@@ -496,6 +573,12 @@ export const RtspCheckPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`/monitoring?camera=${encodeURIComponent(cam.id)}`}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-graphite-850 hover:bg-graphite-800 border border-graphite-700 text-slate-100 text-xs font-semibold"
+                >
+                  Смотреть <ExternalLink className="w-3.5 h-3.5 text-gov" />
+                </Link>
                 <button
                   type="button"
                   disabled={busyAction !== null}
