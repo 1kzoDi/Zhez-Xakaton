@@ -9,6 +9,7 @@ import {
   MonitorPlay,
   Moon,
   PenTool,
+  Radio,
   Send,
   Settings,
   ShieldAlert,
@@ -42,6 +43,13 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Видеомониторинг',
     subtitle: 'Потоки камер 30 FPS и контроль ПДД РК',
     icon: MonitorPlay,
+    roles: ['ADMIN', 'OPERATOR'],
+  },
+  {
+    to: '/rtsp',
+    label: 'RTSP-потоки',
+    subtitle: 'Проверка IP-камер, тестовый кадр и подключение',
+    icon: Radio,
     roles: ['ADMIN', 'OPERATOR'],
   },
   {

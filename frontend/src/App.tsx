@@ -9,6 +9,7 @@ import { AlertsPage } from './pages/AlertsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { MonitoringPage } from './pages/MonitoringPage';
+import { RtspCheckPage } from './pages/RtspCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TelegramPage } from './pages/TelegramPage';
 import { ViolationCardPage } from './pages/ViolationCardPage';
@@ -64,6 +65,14 @@ export const App: React.FC = () => (
                 element={
                   <RequireAuth roles={['ADMIN', 'OPERATOR']}>
                     <MonitoringPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="rtsp"
+                element={
+                  <RequireAuth roles={['ADMIN', 'OPERATOR']}>
+                    <RtspCheckPage />
                   </RequireAuth>
                 }
               />

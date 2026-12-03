@@ -476,6 +476,32 @@ class TelegramStatusResponse(BaseModel):
     display_timezone: str
 
 
+class RtspProbeRequest(BaseModel):
+    """Parameters for testing an RTSP/RTSPS camera stream without exposing credentials."""
+
+    url: str | None = Field(default=None, max_length=1024)
+    rtsp_username: str | None = Field(default=None, max_length=128)
+    rtsp_password: str | None = Field(default=None, max_length=256)
+    camera_id: str | None = Field(default=None, max_length=64)
+    transport: Literal["tcp", "udp"] = "tcp"
+    timeout_seconds: float = Field(default=6.0, ge=2.0, le=20.0)
+
+
+class RtspProbeResponse(BaseModel):
+    """Diagnostic result of probing an RTSP camera stream."""
+
+    reachable: bool
+    source_masked: str
+    transport: str
+    latency_ms: float
+    width: int = 0
+    height: int = 0
+    fps: float = 0.0
+    backend: str = "opencv-ffmpeg"
+    snapshot_data_url: str | None = None
+    message: str
+
+
 __all__ = [
     "AlertItem",
     "AnalyticsBucket",

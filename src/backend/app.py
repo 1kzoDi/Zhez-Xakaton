@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import os
+import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -28,6 +31,7 @@ from backend.deps import (
 )
 from backend.excel_export import build_period_excel_report, build_violation_card_excel
 from backend.health import build_health_report
+from backend.redaction import inject_rtsp_credentials, redact_camera_source
 from backend.schemas import (
     AlertItem,
     AnalyticsSummaryResponse,
@@ -50,6 +54,8 @@ from backend.schemas import (
     NotificationRecipientResponse,
     NotificationRecipientUpdate,
     PaginatedResponse,
+    RtspProbeRequest,
+    RtspProbeResponse,
     TelegramDeliveryResponse,
     TelegramStatusResponse,
     TelegramTestRequest,
@@ -855,6 +861,130 @@ def create_backend_app(
     ) -> dict[str, str]:
         coord.stop_camera_stream(camera_id)
         return {"camera_id": camera_id, "stream": "stopped"}
+
+    @app.post(
+        "/api/v1/rtsp/probe",
+        response_model=RtspProbeResponse,
+        tags=["streams"],
+        summary="Проверка доступности RTSP-потока с получением тестового кадра и параметров (ADMIN, OPERATOR)",
+    )
+    def probe_rtsp_stream(
+        body: RtspProbeRequest,
+        _: UserResponse = Depends(require_roles(UserRole.ADMIN, UserRole.OPERATOR)),
+        db_dep: SQLiteDatabase = Depends(get_db),
+    ) -> RtspProbeResponse:
+        target_uri = ""
+        has_separate_pw = bool(body.rtsp_password)
+        if body.camera_id:
+            creds = db_dep.get_camera_internal_credentials(body.camera_id)
+            if creds is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Камера не найдена.")
+            if creds.source_kind != SourceKind.RTSP:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Выбранная камера не является RTSP-потоком.",
+                )
+            target_uri = creds.connection_uri
+            has_separate_pw = True
+        else:
+            raw_url = (body.url or "").strip()
+            if not raw_url.lower().startswith(("rtsp://", "rtsps://")):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Укажите корректный адрес, начинающийся с rtsp:// или rtsps://",
+                )
+            target_uri = inject_rtsp_credentials(raw_url, body.rtsp_username, body.rtsp_password)
+
+        source_masked, _ = redact_camera_source(target_uri, has_separate_password=has_separate_pw)
+        timeout_us = int(body.timeout_seconds * 1_000_000)
+        opts = (
+            f"rtsp_transport;{body.transport}|stimeout;{timeout_us}|"
+            "fflags;nobuffer|flags;low_delay|max_delay;500000"
+        )
+
+        result_box: dict[str, object] = {}
+        t0 = time.perf_counter()
+
+        def _probe_worker() -> None:
+            prev_opts = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS")
+            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = opts
+            cap = None
+            try:
+                cap = cv2.VideoCapture(target_uri, cv2.CAP_FFMPEG)
+                if not cap.isOpened():
+                    result_box["error"] = "Не удалось подключиться к RTSP-потоку (проверьте IP, порт 554, логин/пароль или сеть)."
+                    return
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    result_box["error"] = "Соединение открыто, но видеокадр не получен (проверьте путь потока и кодек H.264/H.265)."
+                    return
+                h, w = frame.shape[:2]
+                fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+                if fps <= 0.0 or fps > 120.0:
+                    fps = 25.0
+                preview = frame
+                if w > 960:
+                    scale = 960.0 / float(w)
+                    preview = cv2.resize(frame, (960, max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+                ok_enc, buf = cv2.imencode(".jpg", preview, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+                data_url = (
+                    f"data:image/jpeg;base64,{base64.b64encode(buf.tobytes()).decode('ascii')}"
+                    if ok_enc
+                    else None
+                )
+                result_box["ok"] = True
+                result_box["width"] = int(w)
+                result_box["height"] = int(h)
+                result_box["fps"] = round(fps, 1)
+                result_box["snapshot_data_url"] = data_url
+            except Exception:
+                result_box["error"] = "Ошибка чтения RTSP-потока. Проверьте доступность камеры и параметры подключения."
+            finally:
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+                if prev_opts is None:
+                    os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
+                else:
+                    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = prev_opts
+
+        worker = threading.Thread(target=_probe_worker, name="rtsp-probe", daemon=True)
+        worker.start()
+        worker.join(timeout=body.timeout_seconds + 2.0)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        if worker.is_alive():
+            return RtspProbeResponse(
+                reachable=False,
+                source_masked=source_masked,
+                transport=body.transport,
+                latency_ms=latency_ms,
+                message=f"Превышено время ожидания ({body.timeout_seconds:.0f} сек.). Камера не отвечает по сети.",
+            )
+
+        if result_box.get("ok"):
+            return RtspProbeResponse(
+                reachable=True,
+                source_masked=source_masked,
+                transport=body.transport,
+                latency_ms=latency_ms,
+                width=int(result_box.get("width", 0)),  # type: ignore[arg-type]
+                height=int(result_box.get("height", 0)),  # type: ignore[arg-type]
+                fps=float(result_box.get("fps", 0.0)),  # type: ignore[arg-type]
+                snapshot_data_url=result_box.get("snapshot_data_url"),  # type: ignore[arg-type]
+                message="Поток доступен! Тестовый кадр успешно получен — можно сохранять камеру в систему.",
+            )
+
+        return RtspProbeResponse(
+            reachable=False,
+            source_masked=source_masked,
+            transport=body.transport,
+            latency_ms=latency_ms,
+            message=str(result_box.get("error") or "Не удалось получить кадр с RTSP-камеры."),
+        )
 
     @app.get(
         "/api/v1/streams/{camera_id}/telemetry",

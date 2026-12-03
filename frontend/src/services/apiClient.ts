@@ -11,6 +11,8 @@ import type {
   DetailedAnalytics,
   NotificationRecipient,
   PaginatedResponse,
+  RtspProbePayload,
+  RtspProbeResult,
   TelegramDeliveryResult,
   TelegramStatus,
   UserProfile,
@@ -21,7 +23,7 @@ import type {
   ZoneCreateUpdatePayload,
   ZoneItem,
 } from '../types/api';
-import { demoStore } from './demoStore';
+import { demoStore, makeDemoRoadSvgDataUrl } from './demoStore';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -575,6 +577,48 @@ export const api = {
         recipient_id: recipientId || null,
         include_sample_photo: true,
       }),
+    });
+  },
+
+  async probeRtsp(payload: RtspProbePayload): Promise<RtspProbeResult> {
+    if (demoModeEnabled) {
+      const target = payload.camera_id
+        ? demoStore.cameras.find((c) => c.id === payload.camera_id)?.name || payload.camera_id
+        : payload.url || 'rtsp://[скрыто]';
+      const valid = Boolean(
+        payload.camera_id ||
+          (payload.url && /^rtsps?:\/\//i.test(payload.url.trim())),
+      );
+      if (!valid) {
+        return {
+          reachable: false,
+          source_masked: 'rtsp://[скрыто]',
+          transport: payload.transport || 'tcp',
+          latency_ms: 42.0,
+          width: 0,
+          height: 0,
+          fps: 0,
+          backend: 'demo-simulator',
+          snapshot_data_url: null,
+          message: 'Укажите корректный RTSP-адрес, начинающийся с rtsp:// или rtsps://',
+        };
+      }
+      return {
+        reachable: true,
+        source_masked: 'rtsp://[скрыто]',
+        transport: payload.transport || 'tcp',
+        latency_ms: 148.5,
+        width: 1920,
+        height: 1080,
+        fps: 25.0,
+        backend: 'demo-simulator',
+        snapshot_data_url: makeDemoRoadSvgDataUrl(`RTSP Тест • ${target}`, '777 KBM 20', '#22C55E'),
+        message: 'Демо-проверка: RTSP-поток доступен (1920×1080 @ 25 FPS). Для реальных камер запустите локальный сервер.',
+      };
+    }
+    return requestJson<RtspProbeResult>('/api/v1/rtsp/probe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

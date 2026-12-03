@@ -343,3 +343,25 @@ export interface TelegramDeliveryResult {
   photo_attached: boolean;
   error: string | null;
 }
+
+export interface RtspProbePayload {
+  url?: string;
+  rtsp_username?: string;
+  rtsp_password?: string;
+  camera_id?: string;
+  transport?: 'tcp' | 'udp';
+  timeout_seconds?: number;
+}
+
+export interface RtspProbeResult {
+  reachable: boolean;
+  source_masked: string;
+  transport: string;
+  latency_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  backend: string;
+  snapshot_data_url: string | null;
+  message: string;
+}
