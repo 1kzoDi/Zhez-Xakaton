@@ -68,15 +68,6 @@ class YellowLineCoordinator:
         self._tg_pdd_cam_last_sent: dict[str, float] = {}
         self._last_ui_activity_mono: float = 0.0
 
-    def mark_ui_active(self) -> None:
-        """Record recent browser/UI activity so live Telegram alerts fire only while the site is open."""
-        self._last_ui_activity_mono = time.monotonic()
-
-    def is_ui_active(self, ttl_seconds: float = 10.0) -> bool:
-        """Return True if a browser client interacted with the site within `ttl_seconds`."""
-        last = self._last_ui_activity_mono
-        return last > 0.0 and (time.monotonic() - last) <= ttl_seconds
-
         video_cfg = VideoSettings(
             models_dir=settings.models_dir,
             yolox_variant=settings.yolox_variant,  # type: ignore[arg-type]
@@ -92,6 +83,15 @@ class YellowLineCoordinator:
         self.telegram_notifier = telegram_notifier or TelegramNotifier(settings=settings, db=db)
 
         self.reload_cameras_from_db()
+
+    def mark_ui_active(self) -> None:
+        """Record recent browser/UI activity so live Telegram alerts fire only while the site is open."""
+        self._last_ui_activity_mono = time.monotonic()
+
+    def is_ui_active(self, ttl_seconds: float = 10.0) -> bool:
+        """Return True if a browser client interacted with the site within `ttl_seconds`."""
+        last = self._last_ui_activity_mono
+        return last > 0.0 and (time.monotonic() - last) <= ttl_seconds
 
     def _get_plate_service(self) -> PlateRecognitionService | None:
         if self._plate_service is not None:
