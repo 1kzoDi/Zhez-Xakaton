@@ -121,6 +121,13 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
     throw new ApiError(detail, res.status, res.headers.get('Retry-After'));
   }
 
+  if (!contentType.includes('application/json')) {
+    throw new ApiError(
+      'Сервер API не подключён (статический режим). Воспользуйтесь кнопкой «Войти в демо-режим».',
+      503,
+    );
+  }
+
   return data as T;
 }
 

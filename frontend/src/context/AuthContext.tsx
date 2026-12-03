@@ -42,7 +42,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const u = await api.getMe();
         if (!cancelled) {
-          setUser(u);
+          if (u && typeof u === 'object' && typeof u.username === 'string' && typeof u.role === 'string') {
+            setUser(u);
+          } else {
+            setAuthToken(null);
+            setUser(null);
+          }
         }
       } catch {
         if (!cancelled) {
