@@ -167,7 +167,8 @@ export const MonitoringPage: React.FC = () => {
   const [gridBrokenIds, setGridBrokenIds] = useState<Record<string, boolean>>({});
   const [streamNonce, setStreamNonce] = useState(0);
   const [streamBusy, setStreamBusy] = useState<'start' | 'stop' | 'sync' | null>(null);
-  const [autoStartedIds, setAutoStartedIds] = useState<Record<string, boolean>>({});
+  const autoStartedRef = React.useRef<Set<string>>(new Set());
+  const manuallyStoppedRef = React.useRef<Set<string>>(new Set());
 
   // Camera Calibration Rules ("База ошибок камеры")
   const [calRules, setCalRules] = useState<CalibrationRuleItem[]>([]);
@@ -278,8 +279,14 @@ export const MonitoringPage: React.FC = () => {
       setTelemetry(t);
       if (t.stream_online) {
         setStreamBroken(false);
-      } else if (isAdmin && !isDemoMode && !autoStartedIds[selectedId]) {
-        setAutoStartedIds((prev) => ({ ...prev, [selectedId]: true }));
+        autoStartedRef.current.add(selectedId);
+      } else if (
+        isAdmin &&
+        !isDemoMode &&
+        !manuallyStoppedRef.current.has(selectedId) &&
+        !autoStartedRef.current.has(selectedId)
+      ) {
+        autoStartedRef.current.add(selectedId);
         void api
           .startStream(selectedId)
           .then(() => setStreamNonce((n) => n + 1))
@@ -288,7 +295,7 @@ export const MonitoringPage: React.FC = () => {
     } catch {
       setTelemetry(null);
     }
-  }, [selectedId, isAdmin, isDemoMode, autoStartedIds]);
+  }, [selectedId, isAdmin, isDemoMode]);
 
   const handleSyncRecordings = async () => {
     setStreamBusy('sync');
@@ -323,6 +330,8 @@ export const MonitoringPage: React.FC = () => {
 
   const handleStartStream = async () => {
     if (!selectedId) return;
+    manuallyStoppedRef.current.delete(selectedId);
+    autoStartedRef.current.add(selectedId);
     setStreamBusy('start');
     try {
       await api.startStream(selectedId);
@@ -339,6 +348,8 @@ export const MonitoringPage: React.FC = () => {
 
   const handleStopStream = async () => {
     if (!selectedId) return;
+    manuallyStoppedRef.current.add(selectedId);
+    autoStartedRef.current.add(selectedId);
     setStreamBusy('stop');
     try {
       await api.stopStream(selectedId);
