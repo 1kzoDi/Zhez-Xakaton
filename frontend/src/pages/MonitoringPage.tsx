@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   ApiErrorState,
@@ -118,6 +120,39 @@ export const MonitoringPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>('');
   const [telemetry, setTelemetry] = useState<CameraTelemetry | null>(null);
   const [loadingCams, setLoadingCams] = useState(true);
+  const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
+  const [localVideoName, setLocalVideoName] = useState<string | null>(null);
+  const localVideoInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (localVideoUrl) {
+        URL.revokeObjectURL(localVideoUrl);
+      }
+    };
+  }, [localVideoUrl]);
+
+  const handleLocalVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (localVideoUrl) {
+      URL.revokeObjectURL(localVideoUrl);
+    }
+    const objUrl = URL.createObjectURL(file);
+    setLocalVideoUrl(objUrl);
+    setLocalVideoName(file.name);
+    showToast(`Видео «${file.name}» открыто локально в браузере`);
+    e.target.value = '';
+  };
+
+  const handleClearLocalVideo = () => {
+    if (localVideoUrl) {
+      URL.revokeObjectURL(localVideoUrl);
+    }
+    setLocalVideoUrl(null);
+    setLocalVideoName(null);
+    showToast('Локальное видео закрыто', 'info');
+  };
   const [error, setError] = useState<string | null>(null);
   const [showZonesOverlay, setShowZonesOverlay] = useState(true);
   const [showBoxesOverlay, setShowBoxesOverlay] = useState(true);
@@ -472,6 +507,35 @@ export const MonitoringPage: React.FC = () => {
             Рамки авто
           </button>
 
+          <input
+            ref={localVideoInputRef}
+            type="file"
+            accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/*"
+            onChange={handleLocalVideoSelect}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => localVideoInputRef.current?.click()}
+            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-gov hover:bg-gov-hover text-white text-xs font-semibold shadow-sm"
+            title="Выбрать локальный видеофайл (.mp4, .webm, .mov) прямо в браузере без загрузки на сервер"
+          >
+            <Upload className="w-4 h-4" />
+            {localVideoName ? 'Другое видео' : 'Открыть видео'}
+          </button>
+
+          {localVideoUrl && (
+            <button
+              type="button"
+              onClick={handleClearLocalVideo}
+              className="h-10 inline-flex items-center gap-1.5 px-3 rounded-xl bg-graphite-850 hover:bg-graphite-800 border border-graphite-700 text-slate-300 text-xs font-semibold"
+              title="Закрыть локальный видеофайл"
+            >
+              <X className="w-3.5 h-3.5 text-red-400" />
+              Закрыть видео
+            </button>
+          )}
+
           {!isDemoMode && (
             <button
               type="button"
@@ -579,7 +643,59 @@ export const MonitoringPage: React.FC = () => {
               hasLineBreach ? 'border-red-500' : 'border-slate-800'
             }`}
           >
-            {isOnline ? (
+            {localVideoUrl ? (
+              <>
+                <video
+                  src={localVideoUrl}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  className="w-full h-full object-contain bg-black"
+                />
+                <svg
+                  viewBox={`0 0 ${frameW} ${frameH}`}
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                >
+                  {showZonesOverlay &&
+                    enabledZones.map((zone) => {
+                      const pts = zone.polygon
+                        .map((p) => `${p.x * frameW},${p.y * frameH}`)
+                        .join(' ');
+                      const first = zone.polygon[0];
+                      return (
+                        <g key={zone.id}>
+                          <polygon
+                            points={pts}
+                            fill="rgba(250, 204, 21, 0.14)"
+                            stroke="#FACC15"
+                            strokeWidth={2.5}
+                            strokeDasharray="8 5"
+                          />
+                          {first && (
+                            <text
+                              x={first.x * frameW + 8}
+                              y={Math.max(20, first.y * frameH - 6)}
+                              fill="#FACC15"
+                              fontSize={16}
+                              fontWeight={700}
+                              fontFamily="monospace"
+                            >
+                              {zone.name}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                </svg>
+                {localVideoName && (
+                  <div className="pointer-events-none absolute top-3 left-3 px-3 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] font-mono text-white">
+                    Локальный файл: {localVideoName}
+                  </div>
+                )}
+              </>
+            ) : isOnline ? (
               <>
                 <img
                   src={mjpegSrc}
