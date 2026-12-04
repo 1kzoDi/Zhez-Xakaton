@@ -290,6 +290,28 @@ class SQLiteDatabase:
                 sent_at_utc TEXT NOT NULL,
                 UNIQUE(violation_id, recipient_id)
             );
+
+            CREATE TABLE IF NOT EXISTS live_alerts (
+                id TEXT PRIMARY KEY,
+                violation_id TEXT NOT NULL,
+                camera_id TEXT NOT NULL,
+                camera_name TEXT NOT NULL,
+                zone_id TEXT NOT NULL,
+                zone_name TEXT NOT NULL,
+                plate_number TEXT,
+                review_status TEXT NOT NULL,
+                acknowledged INTEGER NOT NULL DEFAULT 0,
+                acknowledged_by TEXT,
+                acknowledged_at_utc TEXT,
+                created_at_utc TEXT NOT NULL,
+                pdd_rule TEXT,
+                koap_article TEXT,
+                description TEXT,
+                dwell_seconds REAL,
+                photo_path TEXT,
+                has_violation_card INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_live_alerts_created ON live_alerts(created_at_utc DESC);
             """
         )
         for col_def in (
@@ -1249,7 +1271,7 @@ class SQLiteDatabase:
         with self._lock:
             self._conn.execute(
                 """
-                INSERT INTO alerts (
+                INSERT INTO live_alerts (
                     id, violation_id, camera_id, camera_name, zone_id, zone_name,
                     plate_number, review_status, acknowledged, created_at_utc,
                     pdd_rule, koap_article, description, dwell_seconds, photo_path, has_violation_card
@@ -1273,12 +1295,18 @@ class SQLiteDatabase:
                 ),
             )
             self._conn.commit()
-            r = self._conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            r = self._conn.execute("SELECT * FROM live_alerts WHERE id = ?", (alert_id,)).fetchone()
             assert r is not None
             return self._row_to_alert(r)
 
     def get_alert_photo_path(self, alert_id: str) -> str | None:
         with self._lock:
+            lr = self._conn.execute(
+                "SELECT photo_path FROM live_alerts WHERE id = ?",
+                (alert_id,),
+            ).fetchone()
+            if lr is not None and lr["photo_path"]:
+                return str(lr["photo_path"])
             r = self._conn.execute(
                 "SELECT photo_path, violation_id FROM alerts WHERE id = ?",
                 (alert_id,),
@@ -1310,13 +1338,30 @@ class SQLiteDatabase:
             where_sql = "WHERE acknowledged = ?"
             params.append(int(acknowledged))
 
+        union_sql = """
+            SELECT id, violation_id, camera_id, camera_name, zone_id, zone_name,
+                   plate_number, review_status, acknowledged, acknowledged_by,
+                   acknowledged_at_utc, created_at_utc, pdd_rule, koap_article,
+                   description, dwell_seconds, photo_path, has_violation_card
+            FROM alerts
+            UNION ALL
+            SELECT id, violation_id, camera_id, camera_name, zone_id, zone_name,
+                   plate_number, review_status, acknowledged, acknowledged_by,
+                   acknowledged_at_utc, created_at_utc, pdd_rule, koap_article,
+                   description, dwell_seconds, photo_path, has_violation_card
+            FROM live_alerts
+        """
+
         offset = (page - 1) * page_size
         with self._lock:
             total = int(
-                self._conn.execute(f"SELECT COUNT(*) AS cnt FROM alerts {where_sql}", params).fetchone()["cnt"]
+                self._conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM ({union_sql}) AS combined {where_sql}",
+                    params,
+                ).fetchone()["cnt"]
             )
             rows = self._conn.execute(
-                f"SELECT * FROM alerts {where_sql} ORDER BY created_at_utc DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM ({union_sql}) AS combined {where_sql} ORDER BY created_at_utc DESC LIMIT ? OFFSET ?",
                 [*params, page_size, offset],
             ).fetchall()
             items = [self._row_to_alert(r) for r in rows]
@@ -1337,12 +1382,22 @@ class SQLiteDatabase:
                 "UPDATE alerts SET acknowledged = 1, acknowledged_by = ?, acknowledged_at_utc = ? WHERE id = ?",
                 (username, now_s, alert_id),
             )
+            if cur.rowcount > 0:
+                self._conn.commit()
+                r = self._conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+                assert r is not None
+                return self._row_to_alert(r)
+
+            cur2 = self._conn.execute(
+                "UPDATE live_alerts SET acknowledged = 1, acknowledged_by = ?, acknowledged_at_utc = ? WHERE id = ?",
+                (username, now_s, alert_id),
+            )
             self._conn.commit()
-            if cur.rowcount == 0:
+            if cur2.rowcount == 0:
                 return None
-            r = self._conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
-            assert r is not None
-            return self._row_to_alert(r)
+            r2 = self._conn.execute("SELECT * FROM live_alerts WHERE id = ?", (alert_id,)).fetchone()
+            assert r2 is not None
+            return self._row_to_alert(r2)
 
     def acknowledge_all_alerts(self, username: str) -> int:
         now_s = _iso(_utc_now())
@@ -1351,8 +1406,12 @@ class SQLiteDatabase:
                 "UPDATE alerts SET acknowledged = 1, acknowledged_by = ?, acknowledged_at_utc = ? WHERE acknowledged = 0",
                 (username, now_s),
             )
+            cur2 = self._conn.execute(
+                "UPDATE live_alerts SET acknowledged = 1, acknowledged_by = ?, acknowledged_at_utc = ? WHERE acknowledged = 0",
+                (username, now_s),
+            )
             self._conn.commit()
-            return int(cur.rowcount)
+            return int(cur.rowcount) + int(cur2.rowcount)
 
     # --- Notification Recipients ---
 
