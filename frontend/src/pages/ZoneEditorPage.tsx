@@ -25,6 +25,8 @@ export const ZoneEditorPage: React.FC = () => {
 
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [selectedCamId, setSelectedCamId] = useState<string>('');
+  const selectedCamIdRef = useRef<string>('');
+  selectedCamIdRef.current = selectedCamId;
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
 
@@ -52,7 +54,8 @@ export const ZoneEditorPage: React.FC = () => {
       const list = await api.listCameras();
       setCameras(list);
       if (list.length > 0) {
-        const target = list.find((c) => c.id === selectedCamId) || list[0];
+        const current = selectedCamIdRef.current;
+        const target = list.find((c) => c.id === current) || list[0];
         setSelectedCamId(target.id);
         setZones(target.zones);
         if (target.zones.length > 0) {
@@ -72,7 +75,7 @@ export const ZoneEditorPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedCamId]);
+  }, []);
 
   useEffect(() => {
     void loadCameras();

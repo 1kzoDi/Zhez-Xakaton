@@ -44,6 +44,8 @@ export const SettingsPage: React.FC = () => {
 
   // Thresholds form state
   const [threshCamId, setThreshCamId] = useState('');
+  const threshCamIdRef = React.useRef('');
+  threshCamIdRef.current = threshCamId;
   const [detSeconds, setDetSeconds] = useState(120);
   const [graceSeconds, setGraceSeconds] = useState(60);
   const [dispNorm, setDispNorm] = useState(0.015);
@@ -75,7 +77,8 @@ export const SettingsPage: React.FC = () => {
       setRecipients(rcps);
       setTelegramStatus(tgStat);
       if (cams.length > 0) {
-        const target = cams.find((c) => c.id === threshCamId) || cams[0];
+        const current = threshCamIdRef.current;
+        const target = cams.find((c) => c.id === current) || cams[0];
         setThreshCamId(target.id);
         setDetSeconds(target.settings.detection_stationary_seconds);
         setGraceSeconds(target.settings.confirmation_grace_seconds);
@@ -92,7 +95,7 @@ export const SettingsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, threshCamId]);
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadAll();

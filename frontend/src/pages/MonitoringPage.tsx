@@ -124,7 +124,10 @@ export const MonitoringPage: React.FC = () => {
 
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialCameraParam);
+  const selectedIdRef = React.useRef<string>(initialCameraParam);
+  selectedIdRef.current = selectedId;
   const [viewMode, setViewMode] = useState<'single' | 'grid'>(initialViewParam);
+  const [gridTick, setGridTick] = useState(0);
   const [telemetry, setTelemetry] = useState<CameraTelemetry | null>(null);
   const [loadingCams, setLoadingCams] = useState(true);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
@@ -256,9 +259,10 @@ export const MonitoringPage: React.FC = () => {
       const list = await api.listCameras();
       setCameras(list);
       const urlCam = searchParams.get('camera');
+      const current = selectedIdRef.current;
       if (urlCam && list.some((c) => c.id === urlCam)) {
         setSelectedId(urlCam);
-      } else if (list.length > 0 && (!selectedId || !list.some((c) => c.id === selectedId))) {
+      } else if (list.length > 0 && (!current || !list.some((c) => c.id === current))) {
         setSelectedId(list[0].id);
       }
     } catch (err: unknown) {
@@ -266,7 +270,7 @@ export const MonitoringPage: React.FC = () => {
     } finally {
       setLoadingCams(false);
     }
-  }, [selectedId]);
+  }, [searchParams]);
 
   useEffect(() => {
     void loadCameras();
@@ -316,15 +320,24 @@ export const MonitoringPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (viewMode !== 'grid' || isDemoMode) return;
+    const timer = window.setInterval(() => {
+      setGridTick((t) => t + 1);
+    }, 450);
+    return () => window.clearInterval(timer);
+  }, [viewMode, isDemoMode]);
+
+  useEffect(() => {
     setTelemetry(null);
     setStreamBroken(false);
     setStreamNonce((n) => n + 1);
     void pollTelemetry();
+    if (viewMode === 'grid') return;
     const timer = window.setInterval(() => {
       void pollTelemetry();
-    }, 350);
+    }, 400);
     return () => window.clearInterval(timer);
-  }, [pollTelemetry]);
+  }, [pollTelemetry, viewMode]);
 
   const activeCamera = cameras.find((c) => c.id === selectedId) || null;
 
@@ -642,7 +655,7 @@ export const MonitoringPage: React.FC = () => {
           {cameras.map((cam) => {
             const camStreamSrc = isDemoMode
               ? makeDemoRoadSvgDataUrl(cam.name, '777 KBM 20', '#FACC15')
-              : `${API_BASE}/api/v1/streams/${encodeURIComponent(cam.id)}/mjpeg?t=${streamNonce}`;
+              : `${API_BASE}/api/v1/streams/${encodeURIComponent(cam.id)}/snapshot?t=${streamNonce}-${gridTick}`;
             const camZones = cam.zones.filter((z) => z.enabled);
             return (
               <div key={cam.id} className="bento-card p-4 space-y-3">
@@ -717,7 +730,6 @@ export const MonitoringPage: React.FC = () => {
                     </div>
                   ) : (
                     <img
-                      key={`${cam.id}-grid-${streamNonce}`}
                       src={camStreamSrc}
                       alt={cam.name}
                       onError={() => setGridBrokenIds((prev) => ({ ...prev, [cam.id]: true }))}

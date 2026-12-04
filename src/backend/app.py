@@ -1116,6 +1116,7 @@ def create_backend_app(
         async def frame_generator() -> AsyncIterator[bytes]:
             last_seq = 0
             sent = 0
+            initial_empty_waits = 0
             while True:
                 if await request.is_disconnected():
                     break
@@ -1125,6 +1126,10 @@ def create_backend_app(
                 if jpeg is None:
                     if not worker.is_running:
                         break
+                    if sent == 0:
+                        initial_empty_waits += 1
+                        if initial_empty_waits >= 3:
+                            break
                     continue
                 last_seq = seq
                 sent += 1
