@@ -342,12 +342,35 @@ export const MonitoringPage: React.FC = () => {
   const activeCamera = cameras.find((c) => c.id === selectedId) || null;
 
   const handleStartStream = async () => {
+    if (viewMode === 'grid') {
+      if (cameras.length === 0) return;
+      setStreamBusy('start');
+      try {
+        cameras.forEach((c) => {
+          manuallyStoppedRef.current.delete(c.id);
+          autoStartedRef.current.add(c.id);
+        });
+        await Promise.allSettled(cameras.map((c) => api.startStream(c.id)));
+        setGridBrokenIds({});
+        setStreamBroken(false);
+        setStreamNonce((n) => n + 1);
+        setGridTick((t) => t + 1);
+        showToast(`Видеопотоки всех камер запущены (${cameras.length})`);
+      } catch (err: unknown) {
+        showToast(err instanceof Error ? err.message : 'Не удалось запустить потоки', 'error');
+      } finally {
+        setStreamBusy(null);
+      }
+      return;
+    }
+
     if (!selectedId) return;
     manuallyStoppedRef.current.delete(selectedId);
     autoStartedRef.current.add(selectedId);
     setStreamBusy('start');
     try {
       await api.startStream(selectedId);
+      setGridBrokenIds((prev) => ({ ...prev, [selectedId]: false }));
       setStreamBroken(false);
       setStreamNonce((n) => n + 1);
       await pollTelemetry();
@@ -360,12 +383,36 @@ export const MonitoringPage: React.FC = () => {
   };
 
   const handleStopStream = async () => {
+    if (viewMode === 'grid') {
+      if (cameras.length === 0) return;
+      setStreamBusy('stop');
+      try {
+        const stoppedMap: Record<string, boolean> = {};
+        cameras.forEach((c) => {
+          manuallyStoppedRef.current.add(c.id);
+          autoStartedRef.current.add(c.id);
+          stoppedMap[c.id] = true;
+        });
+        await Promise.allSettled(cameras.map((c) => api.stopStream(c.id)));
+        setGridBrokenIds(stoppedMap);
+        setStreamBroken(true);
+        setStreamNonce((n) => n + 1);
+        showToast(`Видеопотоки всех камер остановлены (${cameras.length})`, 'info');
+      } catch (err: unknown) {
+        showToast(err instanceof Error ? err.message : 'Не удалось остановить потоки', 'error');
+      } finally {
+        setStreamBusy(null);
+      }
+      return;
+    }
+
     if (!selectedId) return;
     manuallyStoppedRef.current.add(selectedId);
     autoStartedRef.current.add(selectedId);
     setStreamBusy('stop');
     try {
       await api.stopStream(selectedId);
+      setGridBrokenIds((prev) => ({ ...prev, [selectedId]: true }));
       await pollTelemetry();
       showToast('Видеопоток остановлен', 'info');
     } catch (err: unknown) {
@@ -633,7 +680,7 @@ export const MonitoringPage: React.FC = () => {
                 className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold"
               >
                 <Play className="w-3.5 h-3.5" />
-                {streamBusy === 'start' ? 'Запуск…' : 'Старт'}
+                {streamBusy === 'start' ? 'Запуск…' : viewMode === 'grid' ? 'Старт все' : 'Старт'}
               </button>
               <button
                 type="button"
@@ -642,7 +689,7 @@ export const MonitoringPage: React.FC = () => {
                 className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-red-500/12 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-xs font-semibold"
               >
                 <Square className="w-3.5 h-3.5" />
-                {streamBusy === 'stop' ? 'Стоп…' : 'Стоп'}
+                {streamBusy === 'stop' ? 'Стоп…' : viewMode === 'grid' ? 'Стоп все' : 'Стоп'}
               </button>
             </>
           )}
@@ -668,25 +715,49 @@ export const MonitoringPage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {isAdmin && !isDemoMode && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void api
-                            .startStream(cam.id)
-                            .then(() => {
-                              setGridBrokenIds((prev) => ({ ...prev, [cam.id]: false }));
-                              setStreamNonce((n) => n + 1);
-                              showToast(`Поток «${cam.name}» запущен`);
-                            })
-                            .catch((err) =>
-                              showToast(err instanceof Error ? err.message : 'Ошибка запуска', 'error'),
-                            );
-                        }}
-                        className="h-8 px-2.5 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1"
-                        title="Запустить поток камеры"
-                      >
-                        <Play className="w-3 h-3" /> Старт
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            manuallyStoppedRef.current.delete(cam.id);
+                            autoStartedRef.current.add(cam.id);
+                            void api
+                              .startStream(cam.id)
+                              .then(() => {
+                                setGridBrokenIds((prev) => ({ ...prev, [cam.id]: false }));
+                                setStreamNonce((n) => n + 1);
+                                showToast(`Поток «${cam.name}» запущен`);
+                              })
+                              .catch((err) =>
+                                showToast(err instanceof Error ? err.message : 'Ошибка запуска', 'error'),
+                              );
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1"
+                          title="Запустить поток камеры"
+                        >
+                          <Play className="w-3 h-3" /> Старт
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            manuallyStoppedRef.current.add(cam.id);
+                            autoStartedRef.current.add(cam.id);
+                            void api
+                              .stopStream(cam.id)
+                              .then(() => {
+                                setGridBrokenIds((prev) => ({ ...prev, [cam.id]: true }));
+                                showToast(`Поток «${cam.name}» остановлен`, 'info');
+                              })
+                              .catch((err) =>
+                                showToast(err instanceof Error ? err.message : 'Ошибка остановки', 'error'),
+                              );
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-red-500/12 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-[11px] font-semibold inline-flex items-center gap-1"
+                          title="Остановить поток камеры"
+                        >
+                          <Square className="w-3 h-3" /> Стоп
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
