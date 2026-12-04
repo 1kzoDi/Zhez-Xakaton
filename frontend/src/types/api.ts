@@ -71,6 +71,7 @@ export interface CameraSettings {
   stationary_min_samples: number;
   exit_confirmation_frames: number;
   max_missing_track_seconds: number;
+  yellow_line_violation_seconds?: number;
 }
 
 export interface CameraItem {

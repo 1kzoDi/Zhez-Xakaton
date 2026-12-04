@@ -159,6 +159,12 @@ class CameraSettings(BaseModel):
         le=120.0,
         description="Maximum gap (seconds) without seeing track_id before treating object as lost.",
     )
+    yellow_line_violation_seconds: float = Field(
+        default=5.0,
+        ge=1.0,
+        le=600.0,
+        description="Minimum stationary duration (seconds) in yellow-line zone to trigger live PDD RK violation.",
+    )
 
 
 class CameraSettingsPatch(BaseModel):
@@ -172,6 +178,7 @@ class CameraSettingsPatch(BaseModel):
     stationary_min_samples: int | None = Field(default=None, ge=1, le=100)
     exit_confirmation_frames: int | None = Field(default=None, ge=1, le=30)
     max_missing_track_seconds: float | None = Field(default=None, gt=0.0, le=120.0)
+    yellow_line_violation_seconds: float | None = Field(default=None, ge=1.0, le=600.0)
 
 
 class Camera(BaseModel):

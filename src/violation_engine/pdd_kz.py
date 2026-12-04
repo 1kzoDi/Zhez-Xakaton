@@ -254,6 +254,7 @@ class PddKzAnalyzer:
         zones: list[Zone],
         anchor_method: AnchorMethod = AnchorMethod.BOTTOM_CENTER,
         now_monotonic: float | None = None,
+        min_stop_seconds: float | None = None,
     ) -> dict[int, PddKzAssessment]:
         """Evaluate vehicles strictly per ПДД РК with false-positive suppression."""
         h, w = frame_bgr.shape[:2]
@@ -386,15 +387,23 @@ class PddKzAnalyzer:
                     )
                     continue
 
-                # Guard 3: Brief traffic halt / yielding (< min_lawful_stop_seconds) -> no premature false alarm!
-                if stat_sec < self._min_stop_sec:
+                # Guard 3: Brief traffic halt / yielding (< effective_min_stop) -> no premature false alarm!
+                effective_min_stop = (
+                    self._min_stop_sec if min_stop_seconds is None else max(1.0, float(min_stop_seconds))
+                )
+                effective_auto_trigger = (
+                    self._auto_trigger_sec
+                    if min_stop_seconds is None
+                    else max(1.0, float(min_stop_seconds))
+                )
+                if stat_sec < effective_min_stop:
                     frame_assessments[track_id] = PddKzAssessment(
                         track_id=track_id,
                         parking_state="yielding",
                         stationary_seconds=round(stat_sec, 1),
                         is_violation=False,
                         legal_status_note=(
-                            f"Кратковременная задержка ({stat_sec:.0f}с < {self._min_stop_sec:.0f}с) — проверка намерения остановки"
+                            f"Кратковременная задержка ({stat_sec:.0f}с < {effective_min_stop:.0f}с) — проверка намерения остановки"
                         ),
                     )
                     continue
@@ -429,7 +438,7 @@ class PddKzAnalyzer:
                     continue
 
                 # Priority 2: AI Automatic PDD RK detection (outside manual zones)
-                if stat_sec >= self._auto_trigger_sec:
+                if stat_sec >= effective_auto_trigger:
                     # Legal Parking Bay Whitelist (ПДД РК п. 12.2): if neatly flanked by white bay lines
                     # on left/right and NOT straddling a center line and NOT in a learned driving lane -> LAWFUL!
                     gx = min(23, max(0, int(trk.ema_cx * 24)))

@@ -242,6 +242,7 @@ class YellowLineCoordinator:
                 detections=[(d.track_id, d.bbox, d.class_name, d.confidence) for d in detections],
                 zones=active_zones,
                 anchor_method=method_val,
+                min_stop_seconds=cam_cfg.settings.yellow_line_violation_seconds if cam_cfg else None,
             )
             if assessments:
                 self._maybe_dispatch_instant_pdd_telegram(

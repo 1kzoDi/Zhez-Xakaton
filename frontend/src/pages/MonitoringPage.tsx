@@ -340,6 +340,23 @@ export const MonitoringPage: React.FC = () => {
   }, [pollTelemetry, viewMode]);
 
   const activeCamera = cameras.find((c) => c.id === selectedId) || null;
+  const activeYellowSeconds = activeCamera?.settings.yellow_line_violation_seconds ?? 5;
+
+  const handleUpdateYellowSeconds = async (nextSec: number) => {
+    if (!selectedId || !isAdmin) return;
+    const clamped = Math.max(1, Math.min(600, Math.round(nextSec)));
+    try {
+      const updated = await api.patchCameraSettings(selectedId, {
+        yellow_line_violation_seconds: clamped,
+      });
+      setCameras((prev) =>
+        prev.map((c) => (c.id === selectedId ? { ...c, settings: updated } : c)),
+      );
+      showToast(`Порог нарушения в жёлтой разметке: ${clamped} сек.`);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Не удалось обновить время', 'error');
+    }
+  };
 
   const handleStartStream = async () => {
     if (viewMode === 'grid') {
@@ -1150,6 +1167,33 @@ export const MonitoringPage: React.FC = () => {
               <div className="font-mono font-bold text-slate-100 mt-1 uppercase">
                 {telemetry?.device_active === 'cuda' ? 'GPU (CUDA)' : telemetry?.device_active || 'CPU'}
               </div>
+            </div>
+
+            <div className="bg-graphite-850 rounded-xl px-3.5 py-2.5">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-yellow-400" /> Порог жёлтой линии
+              </div>
+              {isAdmin && activeCamera ? (
+                <select
+                  value={activeYellowSeconds}
+                  onChange={(e) => void handleUpdateYellowSeconds(Number(e.target.value))}
+                  className="mt-1 w-full bg-graphite-900 border border-graphite-700 rounded-lg px-2 py-0.5 text-xs font-mono font-bold text-yellow-300 focus:border-gov focus:outline-none"
+                  title="Время остановки в жёлтой разметке до фиксации нарушения"
+                >
+                  {[1, 2, 3, 5, 10, 15, 30, 60, 120].map((s) => (
+                    <option key={s} value={s}>
+                      {s} сек.
+                    </option>
+                  ))}
+                  {![1, 2, 3, 5, 10, 15, 30, 60, 120].includes(activeYellowSeconds) && (
+                    <option value={activeYellowSeconds}>{activeYellowSeconds} сек.</option>
+                  )}
+                </select>
+              ) : (
+                <div className="font-mono font-bold text-yellow-300 mt-1 tabular-nums">
+                  {activeYellowSeconds} сек.
+                </div>
+              )}
             </div>
 
             <div className="bg-graphite-850 rounded-xl px-3.5 py-2.5">

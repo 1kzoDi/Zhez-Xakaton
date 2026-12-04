@@ -48,6 +48,7 @@ export const SettingsPage: React.FC = () => {
   threshCamIdRef.current = threshCamId;
   const [detSeconds, setDetSeconds] = useState(120);
   const [graceSeconds, setGraceSeconds] = useState(60);
+  const [yellowSeconds, setYellowSeconds] = useState(5);
   const [dispNorm, setDispNorm] = useState(0.015);
   const [smoothWin, setSmoothWin] = useState(5);
   const [anchorMethod, setAnchorMethod] = useState<AnchorMethod>('bottom_center');
@@ -82,6 +83,7 @@ export const SettingsPage: React.FC = () => {
         setThreshCamId(target.id);
         setDetSeconds(target.settings.detection_stationary_seconds);
         setGraceSeconds(target.settings.confirmation_grace_seconds);
+        setYellowSeconds(target.settings.yellow_line_violation_seconds ?? 5);
         setDispNorm(target.settings.stationary_max_displacement_norm);
         setSmoothWin(target.settings.smoothing_window_size);
         setAnchorMethod(target.settings.zone_anchor_method);
@@ -107,6 +109,7 @@ export const SettingsPage: React.FC = () => {
     if (cam) {
       setDetSeconds(cam.settings.detection_stationary_seconds);
       setGraceSeconds(cam.settings.confirmation_grace_seconds);
+      setYellowSeconds(cam.settings.yellow_line_violation_seconds ?? 5);
       setDispNorm(cam.settings.stationary_max_displacement_norm);
       setSmoothWin(cam.settings.smoothing_window_size);
       setAnchorMethod(cam.settings.zone_anchor_method);
@@ -176,6 +179,7 @@ export const SettingsPage: React.FC = () => {
       await api.patchCameraSettings(threshCamId, {
         detection_stationary_seconds: Number(detSeconds),
         confirmation_grace_seconds: Number(graceSeconds),
+        yellow_line_violation_seconds: Number(yellowSeconds),
         stationary_max_displacement_norm: Number(dispNorm),
         smoothing_window_size: Number(smoothWin),
         zone_anchor_method: anchorMethod,
@@ -493,6 +497,43 @@ export const SettingsPage: React.FC = () => {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="p-4 rounded-xl bg-graphite-850 border border-yellow-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-yellow-400">
+                Время для определения нарушения в жёлтой разметке (сек)
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[3, 5, 10, 30, 60].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    disabled={!isAdmin}
+                    onClick={() => setYellowSeconds(sec)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border ${
+                      Number(yellowSeconds) === sec
+                        ? 'bg-gov text-white border-gov'
+                        : 'bg-graphite-900 text-slate-300 border-graphite-700 hover:border-gov/50'
+                    }`}
+                  >
+                    {sec}с
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="number"
+              min={1}
+              max={600}
+              disabled={!isAdmin}
+              value={yellowSeconds}
+              onChange={(e) => setYellowSeconds(Number(e.target.value))}
+              className="w-full h-11 px-3.5 rounded-xl bg-graphite-900 border border-graphite-600/80 text-sm font-mono text-slate-100 tabular-nums"
+            />
+            <span className="text-xs text-slate-400 block">
+              Через сколько секунд неподвижной остановки на жёлтой линии ИИ сразу срабатывает красным сигналом и отправляет фото в Telegram и Оповещения (по умолчанию: 5 секунд).
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
