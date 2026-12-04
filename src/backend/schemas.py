@@ -269,7 +269,7 @@ class ManualReviewRequest(BaseModel):
 
 
 class AlertItem(BaseModel):
-    """Operator notification alert for a CONFIRMED violation."""
+    """Operator notification alert for a CONFIRMED violation or live PDD RK alert."""
 
     id: str
     violation_id: str
@@ -283,6 +283,12 @@ class AlertItem(BaseModel):
     acknowledged_by: str | None = None
     acknowledged_at_utc: datetime | None = None
     created_at_utc: datetime
+    pdd_rule: str | None = None
+    koap_article: str | None = None
+    description: str | None = None
+    dwell_seconds: float | None = None
+    photo_url: str | None = None
+    has_violation_card: bool = True
 
 
 class AnalyticsBucket(BaseModel):

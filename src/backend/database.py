@@ -250,7 +250,13 @@ class SQLiteDatabase:
                 acknowledged INTEGER NOT NULL DEFAULT 0,
                 acknowledged_by TEXT,
                 acknowledged_at_utc TEXT,
-                created_at_utc TEXT NOT NULL
+                created_at_utc TEXT NOT NULL,
+                pdd_rule TEXT,
+                koap_article TEXT,
+                description TEXT,
+                dwell_seconds REAL,
+                photo_path TEXT,
+                has_violation_card INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS audit_logs (
@@ -286,6 +292,18 @@ class SQLiteDatabase:
             );
             """
         )
+        for col_def in (
+            "pdd_rule TEXT",
+            "koap_article TEXT",
+            "description TEXT",
+            "dwell_seconds REAL",
+            "photo_path TEXT",
+            "has_violation_card INTEGER NOT NULL DEFAULT 1",
+        ):
+            try:
+                self._conn.execute(f"ALTER TABLE alerts ADD COLUMN {col_def}")
+            except sqlite3.OperationalError:
+                pass
         self._conn.commit()
 
     # --- Audit Logging ---
@@ -679,6 +697,18 @@ class SQLiteDatabase:
                     """,
                     (zid, camera_id, payload.name, poly_json, int(payload.enabled), payload.zone_type, now_s, now_s),
                 )
+                for col_def in (
+                    "pdd_rule TEXT",
+                    "koap_article TEXT",
+                    "description TEXT",
+                    "dwell_seconds REAL",
+                    "photo_path TEXT",
+                    "has_violation_card INTEGER NOT NULL DEFAULT 1",
+                ):
+                    try:
+                        self._conn.execute(f"ALTER TABLE alerts ADD COLUMN {col_def}")
+                    except sqlite3.OperationalError:
+                        pass
                 self._conn.commit()
             except sqlite3.IntegrityError as exc:
                 raise ValueError(f"Zone {zid!r} already exists.") from exc
@@ -1162,6 +1192,112 @@ class SQLiteDatabase:
 
     # --- Alerts & Analytics ---
 
+    def _row_to_alert(self, r: sqlite3.Row) -> AlertItem:
+        keys = r.keys()
+        aid = str(r["id"])
+        has_photo = bool(r["photo_path"]) if "photo_path" in keys else False
+        has_card = bool(int(r["has_violation_card"])) if "has_violation_card" in keys and r["has_violation_card"] is not None else True
+        if not has_photo and has_card:
+            ev_row = self._conn.execute(
+                "SELECT id FROM evidences WHERE violation_id = ? LIMIT 1",
+                (str(r["violation_id"]),),
+            ).fetchone()
+            if ev_row is not None:
+                has_photo = True
+        return AlertItem(
+            id=aid,
+            violation_id=str(r["violation_id"]),
+            camera_id=str(r["camera_id"]),
+            camera_name=str(r["camera_name"]),
+            zone_id=str(r["zone_id"]),
+            zone_name=str(r["zone_name"]),
+            plate_number=r["plate_number"],
+            review_status=EvidenceReviewStatus(str(r["review_status"])),
+            acknowledged=bool(int(r["acknowledged"])),
+            acknowledged_by=r["acknowledged_by"],
+            acknowledged_at_utc=_parse_dt(r["acknowledged_at_utc"]),
+            created_at_utc=_parse_dt(str(r["created_at_utc"])) or _utc_now(),
+            pdd_rule=r["pdd_rule"] if "pdd_rule" in keys else None,
+            koap_article=r["koap_article"] if "koap_article" in keys else None,
+            description=r["description"] if "description" in keys else None,
+            dwell_seconds=float(r["dwell_seconds"]) if "dwell_seconds" in keys and r["dwell_seconds"] is not None else None,
+            photo_url=f"/api/v1/alerts/{aid}/photo" if has_photo else None,
+            has_violation_card=has_card,
+        )
+
+    def create_live_pdd_alert(
+        self,
+        *,
+        alert_id: str,
+        camera_id: str,
+        camera_name: str,
+        zone_name: str,
+        plate_number: str | None,
+        pdd_rule: str | None,
+        koap_article: str | None,
+        description: str | None,
+        dwell_seconds: float,
+        photo_path: str | None,
+        created_at_utc: datetime | None = None,
+    ) -> AlertItem:
+        now_s = _iso(created_at_utc or _utc_now())
+        review_status = (
+            EvidenceReviewStatus.PENDING_REVIEW.value
+            if plate_number
+            else EvidenceReviewStatus.NEEDS_MANUAL_REVIEW.value
+        )
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO alerts (
+                    id, violation_id, camera_id, camera_name, zone_id, zone_name,
+                    plate_number, review_status, acknowledged, created_at_utc,
+                    pdd_rule, koap_article, description, dwell_seconds, photo_path, has_violation_card
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0)
+                """,
+                (
+                    alert_id,
+                    alert_id,
+                    camera_id,
+                    camera_name,
+                    "pdd-ai",
+                    zone_name,
+                    plate_number,
+                    review_status,
+                    now_s,
+                    pdd_rule,
+                    koap_article,
+                    description,
+                    float(dwell_seconds),
+                    photo_path,
+                ),
+            )
+            self._conn.commit()
+            r = self._conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+            assert r is not None
+            return self._row_to_alert(r)
+
+    def get_alert_photo_path(self, alert_id: str) -> str | None:
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT photo_path, violation_id FROM alerts WHERE id = ?",
+                (alert_id,),
+            ).fetchone()
+            if r is None:
+                return None
+            if r["photo_path"]:
+                return str(r["photo_path"])
+            ev = self._conn.execute(
+                """
+                SELECT internal_file_path FROM evidences
+                WHERE violation_id = ?
+                ORDER BY CASE stage WHEN 'CONFIRMED' THEN 0 ELSE 1 END
+                LIMIT 1
+                """,
+                (str(r["violation_id"]),),
+            ).fetchone()
+            return str(ev["internal_file_path"]) if ev and ev["internal_file_path"] else None
+
     def list_alerts(
         self,
         acknowledged: bool | None = None,
@@ -1183,24 +1319,8 @@ class SQLiteDatabase:
                 f"SELECT * FROM alerts {where_sql} ORDER BY created_at_utc DESC LIMIT ? OFFSET ?",
                 [*params, page_size, offset],
             ).fetchall()
+            items = [self._row_to_alert(r) for r in rows]
 
-        items = [
-            AlertItem(
-                id=str(r["id"]),
-                violation_id=str(r["violation_id"]),
-                camera_id=str(r["camera_id"]),
-                camera_name=str(r["camera_name"]),
-                zone_id=str(r["zone_id"]),
-                zone_name=str(r["zone_name"]),
-                plate_number=r["plate_number"],
-                review_status=EvidenceReviewStatus(str(r["review_status"])),
-                acknowledged=bool(int(r["acknowledged"])),
-                acknowledged_by=r["acknowledged_by"],
-                acknowledged_at_utc=_parse_dt(r["acknowledged_at_utc"]),
-                created_at_utc=_parse_dt(str(r["created_at_utc"])) or _utc_now(),
-            )
-            for r in rows
-        ]
         total_pages = math.ceil(total / page_size) if total > 0 else 0
         return PaginatedResponse[AlertItem](
             items=items,
@@ -1222,20 +1342,7 @@ class SQLiteDatabase:
                 return None
             r = self._conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
             assert r is not None
-            return AlertItem(
-                id=str(r["id"]),
-                violation_id=str(r["violation_id"]),
-                camera_id=str(r["camera_id"]),
-                camera_name=str(r["camera_name"]),
-                zone_id=str(r["zone_id"]),
-                zone_name=str(r["zone_name"]),
-                plate_number=r["plate_number"],
-                review_status=EvidenceReviewStatus(str(r["review_status"])),
-                acknowledged=bool(int(r["acknowledged"])),
-                acknowledged_by=r["acknowledged_by"],
-                acknowledged_at_utc=_parse_dt(r["acknowledged_at_utc"]),
-                created_at_utc=_parse_dt(str(r["created_at_utc"])) or _utc_now(),
-            )
+            return self._row_to_alert(r)
 
     def acknowledge_all_alerts(self, username: str) -> int:
         now_s = _iso(_utc_now())

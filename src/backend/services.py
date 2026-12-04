@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import numpy as np
 from backend.config import BackendSettings
 from backend.database import SQLiteDatabase
 from backend.ocr_process import IsolatedPlateOCRWorker
-from backend.telegram_notifier import TelegramNotifier
+from backend.telegram_notifier import TelegramNotifier, annotate_violation_photo_bytes
 from plate_recognition.config import PlateRecognitionConfig
 from plate_recognition.service import PlateRecognitionService
 from vehicle_analytics.config import Settings as VideoSettings
@@ -312,6 +313,45 @@ class YellowLineCoordinator:
         plate_num = obs.plate_number if obs is not None else None
 
         def _worker() -> None:
+            pdd_rule = getattr(assess, "pdd_rule", None)
+            koap_article = getattr(assess, "koap_article", None)
+            description = getattr(assess, "description", None)
+            dwell_sec = float(getattr(assess, "stationary_seconds", 0.0))
+
+            # Save annotated snapshot into evidence_dir and record in Оповещения (Alerts tab)
+            try:
+                alert_id = f"alt-{uuid.uuid4().hex[:12]}"
+                live_dir = self.settings.evidence_dir / "live_alerts"
+                live_dir.mkdir(parents=True, exist_ok=True)
+                photo_file = live_dir / f"{alert_id}.jpg"
+                photo_bytes = annotate_violation_photo_bytes(
+                    frame_bgr=frame_copy,
+                    bbox=bbox,
+                    camera_name=camera_name,
+                    plate_number=plate_num,
+                    utc_timestamp=utc_timestamp,
+                    tz_name=self.settings.display_timezone,
+                )
+                saved_path: str | None = None
+                if photo_bytes:
+                    photo_file.write_bytes(photo_bytes)
+                    saved_path = str(photo_file)
+                self.db.create_live_pdd_alert(
+                    alert_id=alert_id,
+                    camera_id=camera_id,
+                    camera_name=camera_name,
+                    zone_name=pdd_rule or "Контроль ПДД РК",
+                    plate_number=plate_num,
+                    pdd_rule=pdd_rule,
+                    koap_article=koap_article,
+                    description=description,
+                    dwell_seconds=dwell_sec,
+                    photo_path=saved_path,
+                    created_at_utc=utc_timestamp,
+                )
+            except Exception as exc:
+                logger.warning("Failed to record live PDD alert in DB on %s: %s", camera_id, exc)
+
             try:
                 self.telegram_notifier.send_live_pdd_photo_alert(
                     camera_id=camera_id,
@@ -320,10 +360,10 @@ class YellowLineCoordinator:
                     frame_bgr=frame_copy,
                     bbox=bbox,
                     plate_number=plate_num,
-                    pdd_rule=getattr(assess, "pdd_rule", None),
-                    koap_article=getattr(assess, "koap_article", None),
-                    description=getattr(assess, "description", None),
-                    stationary_seconds=float(getattr(assess, "stationary_seconds", 0.0)),
+                    pdd_rule=pdd_rule,
+                    koap_article=koap_article,
+                    description=description,
+                    stationary_seconds=dwell_sec,
                     utc_timestamp=utc_timestamp,
                 )
             except Exception as exc:

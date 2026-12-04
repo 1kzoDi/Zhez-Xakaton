@@ -250,6 +250,12 @@ export interface AlertItem {
   acknowledged_by: string | null;
   acknowledged_at_utc: string | null;
   created_at_utc: string;
+  pdd_rule?: string | null;
+  koap_article?: string | null;
+  description?: string | null;
+  dwell_seconds?: number | null;
+  photo_url?: string | null;
+  has_violation_card?: boolean;
 }
 
 export interface NotificationRecipient {

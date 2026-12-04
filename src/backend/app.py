@@ -1399,6 +1399,32 @@ def create_backend_app(
         count = db_dep.acknowledge_all_alerts(user.username)
         return {"acknowledged_count": count}
 
+    @app.get(
+        "/api/v1/alerts/{alert_id}/photo",
+        tags=["analytics"],
+        summary="Защищённое фото нарушения для оповещения (ADMIN, OPERATOR)",
+    )
+    def get_alert_photo(
+        alert_id: str,
+        _: UserResponse = Depends(require_roles(UserRole.ADMIN, UserRole.OPERATOR)),
+        db_dep: SQLiteDatabase = Depends(get_db),
+        cfg_dep: BackendSettings = Depends(get_settings),
+    ) -> FileResponse:
+        raw_path = db_dep.get_alert_photo_path(alert_id)
+        if not raw_path:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert photo not found.")
+        from pathlib import Path
+
+        root = cfg_dep.evidence_dir.resolve()
+        candidate = Path(raw_path).resolve()
+        if not candidate.is_relative_to(root) or not candidate.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert photo unavailable.")
+        return FileResponse(
+            path=str(candidate),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
     # =========================================================================
     # NOTIFICATION RECIPIENTS (Write: ADMIN | Read: ADMIN, OPERATOR)
     # =========================================================================
