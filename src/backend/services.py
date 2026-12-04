@@ -243,11 +243,7 @@ class YellowLineCoordinator:
                 zones=active_zones,
                 anchor_method=method_val,
             )
-            if (
-                self.settings.telegram_instant_pdd_photo_alerts
-                and self.settings.telegram_send_photos
-                and assessments
-            ):
+            if assessments:
                 self._maybe_dispatch_instant_pdd_telegram(
                     camera_id=camera_id,
                     camera_name=cam_cfg.name if cam_cfg else camera_id,
@@ -352,22 +348,26 @@ class YellowLineCoordinator:
             except Exception as exc:
                 logger.warning("Failed to record live PDD alert in DB on %s: %s", camera_id, exc)
 
-            try:
-                self.telegram_notifier.send_live_pdd_photo_alert(
-                    camera_id=camera_id,
-                    camera_name=camera_name,
-                    track_id=tid,
-                    frame_bgr=frame_copy,
-                    bbox=bbox,
-                    plate_number=plate_num,
-                    pdd_rule=pdd_rule,
-                    koap_article=koap_article,
-                    description=description,
-                    stationary_seconds=dwell_sec,
-                    utc_timestamp=utc_timestamp,
-                )
-            except Exception as exc:
-                logger.warning("Instant Telegram photo alert failed on %s: %s", camera_id, exc)
+            if (
+                self.settings.telegram_instant_pdd_photo_alerts
+                and self.settings.telegram_send_photos
+            ):
+                try:
+                    self.telegram_notifier.send_live_pdd_photo_alert(
+                        camera_id=camera_id,
+                        camera_name=camera_name,
+                        track_id=tid,
+                        frame_bgr=frame_copy,
+                        bbox=bbox,
+                        plate_number=plate_num,
+                        pdd_rule=pdd_rule,
+                        koap_article=koap_article,
+                        description=description,
+                        stationary_seconds=dwell_sec,
+                        utc_timestamp=utc_timestamp,
+                    )
+                except Exception as exc:
+                    logger.warning("Instant Telegram photo alert failed on %s: %s", camera_id, exc)
 
         threading.Thread(target=_worker, name=f"tg-alert-{camera_id}-{tid}", daemon=True).start()
 
